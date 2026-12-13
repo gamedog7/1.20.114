@@ -1,0 +1,33 @@
+# Compiled Java classes and build outputs
+out/
+out_patch/
+out_verify/
+build/
+dist/
+target/
+*.class
+
+# Binaries, DLLs, and packaged archives (release attachments only)
+*.dll
+*.exe
+*.so
+*.dylib
+*.jar
+*.war
+*.ear
+*.zip
+*.7z
+*.tar.gz
+
+# Logs
+logs/
+*.log
+*.log.gz
+
+# Python / OS / IDE
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

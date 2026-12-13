@@ -90,70 +90,33 @@ jobs:
             -cp "out:.ci/asm/asm-9.7.jar:.ci/asm/asm-tree-9.7.jar" \
             -d out_patch PatchRedstone.java
 
-      - name: Patch and verify on cloud runner
+      - name: Build finished JAR and stage release files
         run: |
-          cp .ci/mc-1.20.1.jar .ci/work.jar
+          mkdir -p dist
+          cp .ci/mc-1.20.1.jar "dist/1.20.114红石模板更新.jar"
           java -cp "out_patch:out:.ci/asm/asm-9.7.jar:.ci/asm/asm-tree-9.7.jar" \
-            PatchRedstone .ci/work.jar out assets_build
-          unzip -l .ci/work.jar | grep -E "RedstoneTemplate|tpl_tnt_cannon"
+            PatchRedstone "dist/1.20.114红石模板更新.jar" out assets_build
+          unzip -l "dist/1.20.114红石模板更新.jar" | grep -E "RedstoneTemplate|tpl_tnt_cannon"
 
-      - name: Package patch bundle
-        run: |
-          mkdir -p dist/pkg/asm
-          cp -r out dist/pkg/
-          cp -r assets_build dist/pkg/
-          cp -r out_patch dist/pkg/
-          cp .ci/asm/*.jar dist/pkg/asm/
-
-          cat << 'EOF' > dist/pkg/install_patch.bat
-          @echo off
-          setlocal
-          cd /d "%~dp0"
-          set "TARGET_JAR=%~1"
-          if "%TARGET_JAR%"=="" (
-            set /p "TARGET_JAR=请输入目标 Minecraft 客户端 JAR 完整路径 (可直接拖入文件): "
-          )
-          set "TARGET_JAR=%TARGET_JAR:"=%"
-          if not exist "%TARGET_JAR%" (
-            echo [错误] 找不到文件: "%TARGET_JAR%"
-            pause
-            exit /b 1
-          )
-          if not exist "%TARGET_JAR%.bak" copy /y "%TARGET_JAR%" "%TARGET_JAR%.bak" >nul
-          java -cp "out_patch;out;asm\asm-9.7.jar;asm\asm-tree-9.7.jar" PatchRedstone "%TARGET_JAR%" out assets_build
-          if errorlevel 1 (
-            echo [错误] 打补丁失败，请检查是否已安装 Java 17+。
-            pause
-            exit /b 1
-          )
-          echo [完成] 补丁已应用！原文件已备份为 "%TARGET_JAR%.bak"
-          pause
-          EOF
-
-          cat << 'EOF' > dist/pkg/README.txt
-          1.20.114 红石模板更新补丁包
-          ============================
-          说明：本压缩包仅包含增量补丁与资源文件，不含原版游戏 JAR。
-          前置要求：已安装 Java 17 或更高版本，并拥有 Minecraft 1.20.1 (或 1.20.113) 客户端 JAR。
-
-          使用方法（Windows）：
-          1. 解压本压缩包。
-          2. 双击运行 install_patch.bat，将你的客户端 JAR 拖入窗口或直接把 JAR 拖到 install_patch.bat 上。
-          3. 等待提示完成后即可启动游戏（原 JAR 会自动备份为 .bak）。
-          EOF
-
-          (cd dist/pkg && zip -r ../1.20.114-redstone-patch.zip .)
+          cp "release_assets/1.20.114红石模板更新.json" dist/
+          cp "release_assets/1.20.111_Launcher.py" dist/
+          cp "release_assets/启动器.bat" dist/
+          ls -lh dist/
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 1.20.114-redstone-patch
-          path: dist/1.20.114-redstone-patch.zip
+          name: 1.20.114-release-files
+          path: dist/*
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
           name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
-          files: dist/1.20.114-redstone-patch.zip
+          files: |
+            dist/1.20.114红石模板更新.jar
+            dist/1.20.114红石模板更新.json
+            dist/1.20.111_Launcher.py
+            dist/启动器.bat
           generate_release_notes: true

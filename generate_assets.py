@@ -3,7 +3,7 @@ import os
 import struct
 import zlib
 
-ASSETS = r"c:\chenjingshuo01\myworldccs\.minecraft\1.20.114_source\assets_build\assets\minecraft"
+ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets_build", "assets", "minecraft")
 
 # (id, motif, accent_rgb)
 TEMPLATES = [

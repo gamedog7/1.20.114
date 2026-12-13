@@ -31,3 +31,7 @@ __pycache__/
 Thumbs.db
 .idea/
 .vscode/
+
+# CI temp
+.ci/
+

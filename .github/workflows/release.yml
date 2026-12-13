@@ -1,0 +1,162 @@
+name: Build and Release Patch
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download Minecraft 1.20.1 dependencies and ASM
+        run: |
+          python3 - << 'EOF'
+          import json
+          import os
+          import urllib.request
+
+          os.makedirs(".ci/libs", exist_ok=True)
+          os.makedirs(".ci/asm", exist_ok=True)
+
+          def download(url, dest):
+              if os.path.exists(dest):
+                  return
+              req = urllib.request.Request(url, headers={"User-Agent": "GitHubActions/1.0"})
+              with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as f:
+                  f.write(resp.read())
+
+          with urllib.request.urlopen("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json", timeout=30) as resp:
+              manifest = json.load(resp)
+
+          ver_url = next(v["url"] for v in manifest["versions"] if v["id"] == "1.20.1")
+          with urllib.request.urlopen(ver_url, timeout=30) as resp:
+              ver = json.load(resp)
+
+          print("Downloading Minecraft 1.20.1 client jar...")
+          download(ver["downloads"]["client"]["url"], ".ci/mc-1.20.1.jar")
+
+          print("Downloading libraries...")
+          for lib in ver["libraries"]:
+              art = lib.get("downloads", {}).get("artifact")
+              if not art:
+                  continue
+              name = art["path"].split("/")[-1]
+              download(art["url"], os.path.join(".ci/libs", name))
+
+          print("Downloading ASM 9.7...")
+          download("https://repo1.maven.org/maven2/org/ow2/asm/asm/9.7/asm-9.7.jar", ".ci/asm/asm-9.7.jar")
+          download("https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.7/asm-tree-9.7.jar", ".ci/asm/asm-tree-9.7.jar")
+          print("Dependencies ready.")
+          EOF
+
+      - name: Generate assets and compile
+        run: |
+          python3 generate_assets.py
+          LIBS=$(find .ci/libs -name '*.jar' | tr '\n' ':')
+          CP=".ci/mc-1.20.1.jar:${LIBS%:}"
+
+          mkdir -p out out_patch out_verify
+          javac -encoding UTF-8 -nowarn --release 17 -cp "$CP" -d out \
+            src/RedstoneTemplates.java \
+            src/RedstoneTemplateItem.java \
+            src/RedstoneTemplateRegistry.java
+
+          javac -encoding UTF-8 -nowarn --release 17 \
+            -cp "out:.ci/asm/asm-9.7.jar:.ci/asm/asm-tree-9.7.jar" \
+            -d out_patch PatchRedstone.java
+
+          javac -encoding UTF-8 -nowarn --release 17 -cp "out:$CP" -d out_verify VerifyRedstone.java
+
+      - name: Patch and verify on cloud runner
+        run: |
+          cp .ci/mc-1.20.1.jar .ci/work.jar
+          java -cp "out_patch:out:.ci/asm/asm-9.7.jar:.ci/asm/asm-tree-9.7.jar" \
+            PatchRedstone .ci/work.jar out assets_build
+
+          LIBS=$(find .ci/libs -name '*.jar' | tr '\n' ':')
+          java -cp "out_verify:.ci/work.jar:${LIBS%:}" VerifyRedstone
+
+      - name: Package patch bundle
+        run: |
+          mkdir -p dist/pkg/asm
+          cp -r out dist/pkg/
+          cp -r assets_build dist/pkg/
+          cp -r out_patch dist/pkg/
+          cp .ci/asm/*.jar dist/pkg/asm/
+
+          cat << 'EOF' > dist/pkg/install_patch.bat
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          set "TARGET_JAR=%~1"
+          if "%TARGET_JAR%"=="" (
+            set /p "TARGET_JAR=请输入目标 Minecraft 客户端 JAR 完整路径 (可直接拖入文件): "
+          )
+          set "TARGET_JAR=%TARGET_JAR:"=%"
+          if not exist "%TARGET_JAR%" (
+            echo [错误] 找不到文件: "%TARGET_JAR%"
+            pause
+            exit /b 1
+          )
+          if not exist "%TARGET_JAR%.bak" copy /y "%TARGET_JAR%" "%TARGET_JAR%.bak" >nul
+          java -cp "out_patch;out;asm\asm-9.7.jar;asm\asm-tree-9.7.jar" PatchRedstone "%TARGET_JAR%" out assets_build
+          if errorlevel 1 (
+            echo [错误] 打补丁失败，请检查是否已安装 Java 17+。
+            pause
+            exit /b 1
+          )
+          echo [完成] 补丁已应用！原文件已备份为 "%TARGET_JAR%.bak"
+          pause
+          EOF
+
+          cat << 'EOF' > dist/pkg/README.txt
+          1.20.114 红石模板更新补丁包
+          ============================
+          说明：本压缩包仅包含增量补丁与资源文件，不含原版游戏 JAR。
+          前置要求：已安装 Java 17 或更高版本，并拥有 Minecraft 1.20.1 (或 1.20.113) 客户端 JAR。
+
+          使用方法（Windows）：
+          1. 解压本压缩包。
+          2. 双击运行 install_patch.bat，将你的客户端 JAR 拖入窗口或直接把 JAR 拖到 install_patch.bat 上。
+          3. 等待提示完成后即可启动游戏（原 JAR 会自动备份为 .bak）。
+          EOF
+
+          (cd dist/pkg && zip -r ../1.20.114-redstone-patch.zip .)
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1.20.114-redstone-patch
+          path: dist/1.20.114-redstone-patch.zip
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
+          files: dist/1.20.114-redstone-patch.zip
+          generate_release_notes: true

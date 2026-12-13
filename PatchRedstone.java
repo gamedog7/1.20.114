@@ -9,15 +9,19 @@ import java.util.zip.*;
 
 public class PatchRedstone {
 
-    private static final String JAR_PATH = "C:\\chenjingshuo01\\myworldccs\\.minecraft\\versions\\1.20.114红石模板更新\\1.20.114红石模板更新.jar";
-    private static final String OUT_DIR = "C:\\chenjingshuo01\\myworldccs\\.minecraft\\1.20.114_source\\out";
-    private static final String ASSETS_DIR = "C:\\chenjingshuo01\\myworldccs\\.minecraft\\1.20.114_source\\assets_build";
+    private static final String DEFAULT_JAR_PATH = "C:\\chenjingshuo01\\myworldccs\\.minecraft\\versions\\1.20.114红石模板更新\\1.20.114红石模板更新.jar";
+    private static final String DEFAULT_OUT_DIR = "out";
+    private static final String DEFAULT_ASSETS_DIR = "assets_build";
 
     public static void main(String[] args) throws Exception {
-        Path jar = Paths.get(JAR_PATH);
+        String jarPath = args.length > 0 ? args[0] : System.getenv().getOrDefault("MC_JAR", DEFAULT_JAR_PATH);
+        String outDir = args.length > 1 ? args[1] : System.getenv().getOrDefault("OUT_DIR", DEFAULT_OUT_DIR);
+        String assetsDir = args.length > 2 ? args[2] : System.getenv().getOrDefault("ASSETS_DIR", DEFAULT_ASSETS_DIR);
+
+        Path jar = Paths.get(jarPath);
 
         Map<String, byte[]> additions = new LinkedHashMap<>();
-        try (var stream = Files.walk(Paths.get(OUT_DIR))) {
+        try (var stream = Files.walk(Paths.get(outDir))) {
             stream.filter(Files::isRegularFile).forEach(p -> {
                 String name = p.getFileName().toString();
                 if (name.endsWith(".class")) {
@@ -29,7 +33,7 @@ public class PatchRedstone {
                 }
             });
         }
-        Path assetsRoot = Paths.get(ASSETS_DIR);
+        Path assetsRoot = Paths.get(assetsDir);
         if (Files.exists(assetsRoot)) {
             try (var stream = Files.walk(assetsRoot)) {
                 stream.filter(Files::isRegularFile).forEach(p -> {
@@ -43,7 +47,7 @@ public class PatchRedstone {
             }
         }
 
-        Path tmp = Paths.get(JAR_PATH + ".tmp");
+        Path tmp = Paths.get(jarPath + ".tmp");
         try (ZipFile zf = new ZipFile(jar.toFile(), StandardCharsets.UTF_8);
              ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)), StandardCharsets.UTF_8)) {
 
@@ -89,7 +93,7 @@ public class PatchRedstone {
         }
 
         Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING);
-        System.out.println("Successfully patched " + JAR_PATH + " with " + additions.size() + " new/updated entries.");
+        System.out.println("Successfully patched " + jarPath + " with " + additions.size() + " new/updated entries.");
     }
 
     private static boolean hasCall(MethodNode mn, String owner, String name) {
@@ -106,6 +110,7 @@ public class PatchRedstone {
     private static byte[] patchVersionJson(byte[] data) {
         String s = new String(data, StandardCharsets.UTF_8);
         s = s.replace("\"1.20.113防空加导弹更新\"", "\"1.20.114红石模板更新\"");
+        s = s.replace("\"1.20.1\"", "\"1.20.114红石模板更新\"");
         System.out.println("Patched version.json");
         return s.getBytes(StandardCharsets.UTF_8);
     }
